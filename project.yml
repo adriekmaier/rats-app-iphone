@@ -1,0 +1,56 @@
+name: Rats
+options:
+  bundleIdPrefix: app.rats
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Rats:
+    type: application
+    platform: iOS
+    sources:
+      - path: Rats
+    info:
+      path: Rats/Info.plist
+      properties:
+        CFBundleDisplayName: Rats
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        RatoeiraURL: ""
+        UILaunchScreen:
+          UIColorName: Fundo
+        UIStatusBarStyle: UIStatusBarStyleDarkContent
+        UIViewControllerBasedStatusBarAppearance: true
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes:
+          - audio
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: Pra gravar áudio no chat da Ratoeira.
+        NSCameraUsageDescription: Pra tirar foto e mandar pra Ratoeira.
+        NSPhotoLibraryUsageDescription: Pra escolher fotos e vídeos e mandar pra Ratoeira.
+        NSPhotoLibraryAddUsageDescription: Pra salvar fotos e vídeos da Ratoeira no teu iPhone.
+        NSFaceIDUsageDescription: Pra entrar na Ratoeira com o Face ID.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.rats.mesa
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: Rats/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""

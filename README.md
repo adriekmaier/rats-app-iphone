@@ -1,0 +1,36 @@
+# Rats: a Ratoeira como app de iPhone
+
+App de iPhone que abre a tua Ratoeira com a Mesa inteira, fora do PWA. Ele é instalado pelo AltStore com Apple ID
+gratuito, sem a conta de desenvolvedor da Apple. Na primeira vez que abre, pergunta o endereço da tua Ratoeira; o app
+não traz endereço nenhum embutido.
+
+## O que ele faz a mais que o PWA
+
+- Cada espaço fica aberto por trás (até 4). Trocar de espaço não recarrega a página.
+- Volta na última tela do portal quando o iOS fecha o app.
+- Se o iOS derruba a página por falta de memória, a página recarrega sozinha.
+- Vídeo dentro da página, em picture-in-picture, com som no modo silencioso e o áudio seguindo com a tela bloqueada.
+- Arquivo aberto "em outra aba" aparece por cima, com Fechar e Compartilhar. O Compartilhar baixa o arquivo e abre
+  o compartilhar do iPhone: salvar no Fotos ou mandar no WhatsApp.
+- Link de outro site abre no Safari.
+- O "Recarregar a página" aparece no menu da conta, como no app instalado.
+
+Os **avisos no celular** continuam no PWA: app instalado pelo AltStore não recebe notificação. Deixa o PWA instalado
+pro sino.
+
+## Como funciona
+
+- Código em Swift (UIKit + WKWebView), em `Rats/`. O projeto do Xcode é gerado pelo XcodeGen (`project.yml`).
+- A cada push na `main`, o GitHub Actions (`.github/workflows/build.yml`) compila um `.ipa` sem assinatura. Ele fica em
+  Actions › a execução › `Rats-ipa`. O AltStore assina no iPhone.
+
+## Instalar
+
+1. AltServer no Mac (altstore.io), com o iPhone ligado por cabo uma vez e "Mostrar este iPhone quando estiver no Wi-Fi"
+   marcado no Finder.
+2. AltServer › Install AltStore no iPhone. No iPhone, ligar o Modo de Desenvolvedor e confiar no Apple ID em
+   Ajustes › Geral › VPN e Gerenciamento de Dispositivo.
+3. No AltStore, Meus apps › + › escolher o `Rats.ipa`.
+
+O AltStore renova o app a cada 7 dias, sozinho, quando o iPhone está no mesmo Wi-Fi que o Mac com o AltServer. Mais
+de 7 dias longe: o app não abre até renovar, sem perder dados.

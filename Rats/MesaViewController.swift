@@ -1,0 +1,387 @@
+import UIKit
+import WebKit
+
+/// A tela principal. Cada espaço da Ratoeira fica numa WKWebView própria e continua viva por trás:
+/// trocar de espaço mostra a que já está aberta, sem recarregar (no navegador, a troca recarrega a página).
+final class MesaViewController: UIViewController {
+    private var telas: [String: WKWebView] = [:]       // espaço → tela
+    private var ordem: [String] = []                      // do usado há mais tempo pro mais recente
+    private var espacoDe: [ObjectIdentifier: String] = [:]
+    private var observacoes: [ObjectIdentifier: NSKeyValueObservation] = [:]
+    private var ativo = "principal"
+    private let maxTelas = 4
+    private let erro = TelaDeErro()
+    private lazy var baixador = Baixador(apresentador: self)
+
+    private let chaveUltima = "ultimaURL"
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Config.fundo
+        erro.translatesAutoresizingMaskIntoConstraints = false
+        erro.isHidden = true
+        erro.aoTentar = { [weak self] in self?.tentarDeNovo() }
+        erro.aoTrocar = { [weak self] in self?.pedirEndereco() }
+        view.addSubview(erro)
+        NSLayoutConstraint.activate([
+            erro.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            erro.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            erro.topAnchor.constraint(equalTo: view.topAnchor),
+            erro.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+
+        NotificationCenter.default.addObserver(self, selector: #selector(foiPraTras),
+                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
+        if Config.configurado { comecar() }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !Config.configurado && presentedViewController == nil { pedirEndereco() }
+    }
+
+    /// Volta onde a pessoa estava (a última tela do portal, com o arquivo ou a conversa aberta).
+    private func comecar() {
+        var url = Config.inicio
+        if let s = UserDefaults.standard.string(forKey: chaveUltima), let u = URL(string: s), Config.ehPortal(u) { url = u }
+        mostrar(espaco: Config.espaco(de: url), carregando: url)
+    }
+
+    /// Primeira vez (ou "Trocar endereço" na tela de erro): pergunta o endereço da Ratoeira.
+    private func pedirEndereco(aviso: String? = nil) {
+        let a = UIAlertController(title: "Endereço da tua Ratoeira",
+                                  message: aviso ?? "O mesmo que tu abre no navegador, por exemplo rats.suaempresa.com.br",
+                                  preferredStyle: .alert)
+        a.addTextField { t in
+            t.placeholder = "rats.suaempresa.com.br"
+            t.keyboardType = .URL
+            t.autocapitalizationType = .none
+            t.autocorrectionType = .no
+            t.textContentType = .URL
+            if Config.configurado { t.text = Config.host }
+        }
+        if Config.configurado {
+            a.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
+        }
+        a.addAction(UIAlertAction(title: "Abrir", style: .default) { [weak self, weak a] _ in
+            guard let self else { return }
+            let texto = a?.textFields?.first?.text ?? ""
+            guard Config.salvarEndereco(texto) else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    self.pedirEndereco(aviso: "Esse endereço não parece certo. Tenta de novo, sem espaços.")
+                }
+                return
+            }
+            for e in Array(self.telas.keys) { self.descartar(espaco: e) }
+            UserDefaults.standard.removeObject(forKey: self.chaveUltima)
+            self.erro.isHidden = true
+            self.comecar()
+        })
+        present(a, animated: true)
+    }
+
+    // MARK: Espaços
+
+    private func criarTela(espaco: String, configuracao: WKWebViewConfiguration? = nil) -> WKWebView {
+        let w = WKWebView(frame: view.bounds, configuration: configuracao ?? Config.novaConfiguracao())
+        Config.ajustar(w)
+        w.navigationDelegate = self
+        w.uiDelegate = self
+        w.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        w.frame = view.bounds
+        let id = ObjectIdentifier(w)
+        espacoDe[id] = espaco
+        observacoes[id] = w.observe(\.url, options: [.new]) { [weak self] web, _ in
+            self?.lembrar(web)
+        }
+        telas[espaco] = w
+        return w
+    }
+
+    /// Põe o espaço na frente. Se ele ainda não tem tela, cria e carrega `url`.
+    private func mostrar(espaco: String, carregando url: URL?) {
+        let w: WKWebView
+        if let existente = telas[espaco] {
+            w = existente
+        } else {
+            w = criarTela(espaco: espaco)
+            w.load(URLRequest(url: url ?? Config.inicio))
+        }
+        if w.superview == nil { view.insertSubview(w, belowSubview: erro) }
+        w.isHidden = false
+        for (e, outra) in telas where e != espaco { outra.isHidden = true }
+        view.bringSubviewToFront(w)
+        view.bringSubviewToFront(erro)
+        ativo = espaco
+        ordem.removeAll { $0 == espaco }
+        ordem.append(espaco)
+        lembrar(w)
+        enxugar()
+    }
+
+    /// Fecha os espaços usados há mais tempo quando passa do limite (cada tela gasta memória do iPhone).
+    private func enxugar() {
+        while ordem.count > maxTelas, let velho = ordem.first, velho != ativo {
+            ordem.removeFirst()
+            descartar(espaco: velho)
+        }
+    }
+
+    private func descartar(espaco: String) {
+        guard let w = telas.removeValue(forKey: espaco) else { return }
+        let id = ObjectIdentifier(w)
+        observacoes.removeValue(forKey: id)?.invalidate()
+        espacoDe.removeValue(forKey: id)
+        w.stopLoading()
+        w.removeFromSuperview()
+        ordem.removeAll { $0 == espaco }
+    }
+
+    private var telaAtiva: WKWebView? { telas[ativo] }
+
+    private func lembrar(_ w: WKWebView) {
+        guard w === telaAtiva, let u = w.url, Config.ehPortal(u) else { return }
+        UserDefaults.standard.set(u.absoluteString, forKey: chaveUltima)
+    }
+
+    @objc private func foiPraTras() {
+        if let w = telaAtiva { lembrar(w) }
+    }
+
+    private func tentarDeNovo() {
+        erro.isHidden = true
+        guard let w = telaAtiva else { return }
+        if w.url != nil { w.reload() } else { w.load(URLRequest(url: Config.inicio)) }
+    }
+
+    /// Abre algo do portal vindo de outro lugar (o visor de arquivo, um link).
+    func abrirNoPortal(_ url: URL) {
+        let e = Config.espaco(de: url)
+        if let w = telas[e] {
+            mostrar(espaco: e, carregando: nil)
+            if w.url != url { w.load(URLRequest(url: url)) }
+        } else {
+            mostrar(espaco: e, carregando: url)
+        }
+    }
+
+    func abrirVisor(_ url: URL?, configuracao: WKWebViewConfiguration? = nil) -> WKWebView {
+        let visor = VisorViewController(url: url, configuracao: configuracao, mesa: self, baixador: baixador)
+        let nav = UINavigationController(rootViewController: visor)
+        nav.modalPresentationStyle = .pageSheet
+        (presentedViewController ?? self).present(nav, animated: true)
+        return visor.web
+    }
+
+    static func abrirFora(_ url: URL) {
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+    }
+}
+
+// MARK: - Navegação
+
+extension MesaViewController: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url else { return decisionHandler(.allow) }
+        let principal = navigationAction.targetFrame?.isMainFrame ?? true
+
+        if #available(iOS 14.5, *), navigationAction.shouldPerformDownload {
+            return decisionHandler(.download)
+        }
+
+        switch url.scheme?.lowercased() {
+        case "http", "https":
+            break
+        case "about", "blob", "data", "javascript":
+            return decisionHandler(.allow)
+        default:
+            // tel:, mailto:, whatsapp:, …
+            MesaViewController.abrirFora(url)
+            return decisionHandler(.cancel)
+        }
+
+        // Página de outro site no quadro principal: abre no Safari. (Quadros internos, como um vídeo do YouTube, ficam.)
+        if !Config.ehDaRatoeira(url) {
+            if principal {
+                MesaViewController.abrirFora(url)
+                return decisionHandler(.cancel)
+            }
+            return decisionHandler(.allow)
+        }
+
+        // Trocar de espaço: mostra a tela que já está viva em vez de recarregar.
+        if principal, Config.ehPortal(url), let atual = espacoDe[ObjectIdentifier(webView)] {
+            let destino = Config.espaco(de: url)
+            if destino != atual, Config.ehPortal(webView.url) {
+                if telas[destino] != nil {
+                    mostrar(espaco: destino, carregando: nil)
+                } else {
+                    mostrar(espaco: destino, carregando: url)
+                }
+                return decisionHandler(.cancel)
+            }
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if navigationResponse.isForMainFrame, !navigationResponse.canShowMIMEType {
+            return decisionHandler(.download)
+        }
+        if let r = navigationResponse.response as? HTTPURLResponse,
+           let d = r.value(forHTTPHeaderField: "Content-Disposition"), d.lowercased().hasPrefix("attachment") {
+            return decisionHandler(.download)
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = baixador
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = baixador
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if webView === telaAtiva { erro.isHidden = true }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        mostrarErro(error, em: webView)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        mostrarErro(error, em: webView)
+    }
+
+    private func mostrarErro(_ error: Error, em webView: WKWebView) {
+        let e = error as NSError
+        // cancelado de propósito (troca de espaço, download): não é erro
+        if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
+        if e.domain == "WebKitErrorDomain" && (e.code == 102 || e.code == 204) { return }
+        guard webView === telaAtiva else { return }
+        erro.mostrar(e.localizedDescription)
+    }
+
+    /// O iOS fechou a página por falta de memória: a ativa recarrega na mesma tela; as de trás saem.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard let e = espacoDe[ObjectIdentifier(webView)] else { return }
+        if e == ativo {
+            if webView.url != nil { webView.reload() } else { webView.load(URLRequest(url: Config.inicio)) }
+        } else {
+            descartar(espaco: e)
+        }
+    }
+}
+
+// MARK: - Janelas novas, avisos e microfone
+
+extension MesaViewController: WKUIDelegate {
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let url = navigationAction.request.url
+        guard let url, url.scheme == "http" || url.scheme == "https" else {
+            // window.open('') que a página preenche depois: precisa da tela com esta configuração
+            return abrirVisor(nil, configuracao: configuration)
+        }
+        if !Config.ehDaRatoeira(url) {
+            MesaViewController.abrirFora(url)
+            return nil
+        }
+        if Config.ehPortal(url) {
+            abrirNoPortal(url)
+            return nil
+        }
+        // arquivo, vídeo, página publicada: abre por cima, com Fechar e Compartilhar
+        return abrirVisor(url, configuracao: configuration)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+        apresentar(a, senaoChame: completionHandler)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in completionHandler(false) })
+        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+        apresentar(a, senaoChame: { completionHandler(false) })
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let a = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
+        a.addTextField { $0.text = defaultText }
+        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in completionHandler(nil) })
+        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(a.textFields?.first?.text) })
+        apresentar(a, senaoChame: { completionHandler(nil) })
+    }
+
+    @available(iOS 15.0, *)
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(origin.host == Config.host ? .grant : .prompt)
+    }
+
+    private func apresentar(_ a: UIAlertController, senaoChame falhou: @escaping () -> Void) {
+        let topo = presentedViewController ?? self
+        guard topo.viewIfLoaded?.window != nil, !(topo is UIAlertController) else { return falhou() }
+        topo.present(a, animated: true)
+    }
+}
+
+// MARK: - Tela de erro (sem internet)
+
+final class TelaDeErro: UIView {
+    var aoTentar: (() -> Void)?
+    var aoTrocar: (() -> Void)?
+    private let texto = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = Config.fundo
+        let titulo = UILabel()
+        titulo.text = "Não deu pra abrir a Ratoeira"
+        titulo.font = .preferredFont(forTextStyle: .headline)
+        titulo.textAlignment = .center
+        texto.font = .preferredFont(forTextStyle: .subheadline)
+        texto.textColor = .secondaryLabel
+        texto.numberOfLines = 0
+        texto.textAlignment = .center
+        let botao = UIButton(type: .system)
+        botao.setTitle("Tentar de novo", for: .normal)
+        botao.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        botao.addAction(UIAction { [weak self] _ in self?.aoTentar?() }, for: .touchUpInside)
+        let trocar = UIButton(type: .system)
+        trocar.setTitle("Trocar endereço", for: .normal)
+        trocar.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+        trocar.addAction(UIAction { [weak self] _ in self?.aoTrocar?() }, for: .touchUpInside)
+        let pilha = UIStackView(arrangedSubviews: [titulo, texto, botao, trocar])
+        pilha.axis = .vertical
+        pilha.spacing = 12
+        pilha.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pilha)
+        NSLayoutConstraint.activate([
+            pilha.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pilha.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 32),
+            pilha.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -32),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func mostrar(_ motivo: String) {
+        texto.text = motivo
+        isHidden = false
+        superview?.bringSubviewToFront(self)
+    }
+}
