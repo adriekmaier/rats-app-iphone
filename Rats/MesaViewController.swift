@@ -14,6 +14,8 @@ final class MesaViewController: UIViewController {
     private lazy var baixador = Baixador(apresentador: self)
 
     private let chaveUltima = "ultimaURL"
+    private let chaveSessao = "ultimaSessao"
+    private var jaFoiPraTras = false
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
 
@@ -32,8 +34,10 @@ final class MesaViewController: UIViewController {
             erro.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
 
-        NotificationCenter.default.addObserver(self, selector: #selector(foiPraTras),
-                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(guardarEstado), name: UIApplication.willResignActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(guardarEstado), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(voltouPraFrente), name: UIApplication.didBecomeActiveNotification, object: nil)
         if Config.configurado { comecar() }
     }
 
@@ -42,11 +46,19 @@ final class MesaViewController: UIViewController {
         if !Config.configurado && presentedViewController == nil { pedirEndereco() }
     }
 
-    /// Volta onde a pessoa estava (a última tela do portal, com o arquivo ou a conversa aberta).
+    /// Volta onde a pessoa estava: o espaço, a tela do portal e o que a Ratoeira guarda só enquanto a página está
+    /// aberta (sessionStorage: se estava em Conversas, nas Abas ou na lista de arquivos).
     private func comecar() {
         var url = Config.inicio
+        var sessao: [String: String]? = nil
         if let s = UserDefaults.standard.string(forKey: chaveUltima), let u = URL(string: s), Config.ehPortal(u) { url = u }
-        mostrar(espaco: Config.espaco(de: url), carregando: url)
+        if let t = UserDefaults.standard.string(forKey: chaveSessao), let d = t.data(using: .utf8),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let us = o["url"] as? String, let u = URL(string: us), Config.ehPortal(u) {
+            url = u
+            sessao = o["sessao"] as? [String: String]
+        }
+        mostrar(espaco: Config.espaco(de: url), carregando: url, sessao: sessao)
     }
 
     /// Primeira vez (ou "Trocar endereço" na tela de erro): pergunta o endereço da Ratoeira.
@@ -84,9 +96,19 @@ final class MesaViewController: UIViewController {
 
     // MARK: Espaços
 
-    private func criarTela(espaco: String, configuracao: WKWebViewConfiguration? = nil) -> WKWebView {
-        let w = WKWebView(frame: view.bounds, configuration: configuracao ?? Config.novaConfiguracao())
+    private func criarTela(espaco: String, sessao: [String: String]? = nil) -> WKWebView {
+        let c = Config.novaConfiguracao()
+        if let sessao, !sessao.isEmpty, let d = try? JSONSerialization.data(withJSONObject: sessao),
+           let json = String(data: d, encoding: .utf8) {
+            // uma vez só nesta tela: devolve o sessionStorage de quando o app fechou, antes da Ratoeira ler
+            let js = "try{if(!sessionStorage.getItem('rats:restaurado')){const s=\(json);"
+                + "for(const k in s)if(sessionStorage.getItem(k)===null)sessionStorage.setItem(k,s[k]);"
+                + "sessionStorage.setItem('rats:restaurado','1');}}catch(e){}"
+            c.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        let w = WKWebView(frame: view.bounds, configuration: c)
         Config.ajustar(w)
+        w.esconderBarraDoTeclado()
         w.navigationDelegate = self
         w.uiDelegate = self
         w.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -101,12 +123,12 @@ final class MesaViewController: UIViewController {
     }
 
     /// Põe o espaço na frente. Se ele ainda não tem tela, cria e carrega `url`.
-    private func mostrar(espaco: String, carregando url: URL?) {
+    private func mostrar(espaco: String, carregando url: URL?, sessao: [String: String]? = nil) {
         let w: WKWebView
         if let existente = telas[espaco] {
             w = existente
         } else {
-            w = criarTela(espaco: espaco)
+            w = criarTela(espaco: espaco, sessao: sessao)
             w.load(URLRequest(url: url ?? Config.inicio))
         }
         if w.superview == nil { view.insertSubview(w, belowSubview: erro) }
@@ -146,8 +168,45 @@ final class MesaViewController: UIViewController {
         UserDefaults.standard.set(u.absoluteString, forKey: chaveUltima)
     }
 
-    @objc private func foiPraTras() {
-        if let w = telaAtiva { lembrar(w) }
+    /// Ao sair do app: guarda a URL e o sessionStorage da tela da frente, com a tela do celular em que a pessoa
+    /// está (o mesmo que a Ratoeira guarda quando troca de espaço), pra abrir igual depois.
+    @objc private func guardarEstado() {
+        guard let w = telaAtiva else { return }
+        lembrar(w)
+        jaFoiPraTras = true
+        var tarefa = UIBackgroundTaskIdentifier.invalid
+        tarefa = UIApplication.shared.beginBackgroundTask(withName: "guardar-tela") {
+            UIApplication.shared.endBackgroundTask(tarefa)
+            tarefa = .invalid
+        }
+        let js = """
+        (()=>{try{const f=document.getElementById('files');if(f&&f.dataset.mobile)sessionStorage.setItem('ratoeira:tela-celular',JSON.stringify({mobile:f.dataset.mobile,coluna:f.dataset.coluna||null}));}catch(e){}
+        const s={};try{for(let i=0;i<sessionStorage.length;i++){const k=sessionStorage.key(i);if(k!=='rats:restaurado')s[k]=sessionStorage.getItem(k);}}catch(e){}
+        return JSON.stringify({url:location.href,sessao:s});})()
+        """
+        w.evaluateJavaScript(js) { [weak self] r, _ in
+            if let self, let t = r as? String, let d = t.data(using: .utf8),
+               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let us = o["url"] as? String, Config.ehPortal(URL(string: us)) {
+                UserDefaults.standard.set(t, forKey: self.chaveSessao)
+                UserDefaults.standard.set(us, forKey: self.chaveUltima)
+            }
+            if tarefa != .invalid { UIApplication.shared.endBackgroundTask(tarefa); tarefa = .invalid }
+        }
+    }
+
+    /// Voltou sem o app ter fechado: a página está viva, então tira a marca de tela que pôs ao sair
+    /// (senão um "Recarregar" depois usaria uma tela velha).
+    @objc private func voltouPraFrente() {
+        guard jaFoiPraTras else { return }
+        jaFoiPraTras = false
+        telaAtiva?.evaluateJavaScript("try{sessionStorage.removeItem('ratoeira:tela-celular')}catch(e){}", completionHandler: nil)
+    }
+
+    /// Memória acabando: fecha os espaços de trás e fica só com o da frente, antes que o iOS feche o app inteiro.
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        for e in Array(telas.keys) where e != ativo { descartar(espaco: e) }
     }
 
     private func tentarDeNovo() {
