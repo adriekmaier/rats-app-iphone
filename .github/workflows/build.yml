@@ -1,9 +1,12 @@
-name: Compilar o app do iPhone
+name: Compilar e publicar o app do iPhone
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   ipa:
@@ -19,14 +22,21 @@ jobs:
 
       - name: Compilar (sem assinar; o AltStore assina no iPhone)
         run: |
-          BUILD_NUM=${{ github.run_number }}
           xcodebuild -project Rats.xcodeproj -scheme Rats -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build \
-            CURRENT_PROJECT_VERSION=$BUILD_NUM \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/Rats.app || { tail -80 build.log; exit 1; }
+            build > build.log 2>&1 || true
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | head -60 || true
+          test -d build/Build/Products/Release-iphoneos/Rats.app/PlugIns/RatsCompartilhar.appex || { tail -80 build.log; exit 1; }
+
+      - name: Pôr os direitos (grupo do app e da extensão) numa assinatura provisória, que o AltStore lê e troca
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Rats.app
+          codesign -f -s - --entitlements assinatura/RatsCompartilhar.entitlements "$APP/PlugIns/RatsCompartilhar.appex"
+          codesign -f -s - --entitlements assinatura/Rats.entitlements "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -c application-groups
 
       - name: Empacotar o .ipa
         run: |
@@ -35,8 +45,20 @@ jobs:
           zip -qry Rats.ipa Payload
           ls -la Rats.ipa
 
+      - name: Publicar a versão (o AltStore acha em releases/latest/download/source.json)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(sed -nE 's/.*MARKETING_VERSION: "([^"]+)".*/\1/p' project.yml | head -1)
+          BUILD=${{ github.run_number }}
+          TAG="v$VER-$BUILD"
+          URL="https://github.com/${{ github.repository }}/releases/download/$TAG/Rats.ipa"
+          python3 tools/fonte.py "$VER" "$BUILD" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$URL" \
+            "$(stat -f%z Rats.ipa)" "$(shasum -a 256 Rats.ipa | cut -d' ' -f1)" "${{ github.repository }}" > source.json
+          gh release create "$TAG" Rats.ipa source.json --title "Rats $VER ($BUILD)" --notes-file NOVIDADES.md --latest
+
       - uses: actions/upload-artifact@v4
         with:
           name: Rats-ipa
           path: Rats.ipa
-          retention-days: 30
+          retention-days: 7

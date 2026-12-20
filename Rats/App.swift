@@ -10,7 +10,14 @@ enum Config {
     static var configurado: Bool { enderecoSalvo != nil }
 
     private static var enderecoSalvo: URL? {
-        if let s = UserDefaults.standard.string(forKey: chave), let u = URL(string: s), u.host != nil { return u }
+        // o mesmo campo aparece em Ajustes › Rats, onde a pessoa pode digitar sem o https://
+        if let s = UserDefaults.standard.string(forKey: chave)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+            let comEsquema = s.lowercased().hasPrefix("http") ? s : "https://" + s
+            if let u = URL(string: comEsquema), let h = u.host, h.contains(".") {
+                var c = URLComponents(); c.scheme = u.scheme; c.host = h; c.port = u.port
+                if let limpo = c.url { return limpo }
+            }
+        }
         if let s = Bundle.main.object(forInfoDictionaryKey: "RatoeiraURL") as? String, !s.isEmpty,
            let u = URL(string: s), u.host != nil { return u }
         return nil
@@ -87,15 +94,35 @@ enum Config {
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
+    private var mesa: MesaViewController? { window?.rootViewController as? MesaViewController }
+
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Vídeo com som mesmo com o iPhone no silencioso, e o áudio segue com a tela bloqueada.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+        // Abriu por um atalho do ícone: a Mesa já começa nele, em vez de voltar onde estava.
+        let atalho = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem
+        MesaViewController.atalhoInicial = atalho?.type
         let w = UIWindow(frame: UIScreen.main.bounds)
         w.backgroundColor = Config.fundo
         w.rootViewController = MesaViewController()
         w.makeKeyAndVisible()
         window = w
+        Trava.shared.comecar()
+        return atalho == nil
+    }
+
+    /// Atalhos ao segurar o ícone (Conversa nova, Mesa, Início), com o app já aberto.
+    func application(_ application: UIApplication, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        mesa?.abrirAtalho(shortcutItem.type)
+        completionHandler(true)
+    }
+
+    /// rats://compartilhado (a extensão de compartilhar abre o app assim)
+    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        guard url.scheme == "rats" else { return false }
+        if url.host == "compartilhado" { mesa?.conferirCompartilhados() }
         return true
     }
 }

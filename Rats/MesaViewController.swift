@@ -16,6 +16,9 @@ final class MesaViewController: UIViewController {
     private let chaveUltima = "ultimaURL"
     private let chaveSessao = "ultimaSessao"
     private var jaFoiPraTras = false
+    private var recebendo = false
+    /// Tipo do atalho do ícone que abriu o app (nova, mesa, inicio), se foi assim.
+    static var atalhoInicial: String?
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
 
@@ -58,7 +61,95 @@ final class MesaViewController: UIViewController {
             url = u
             sessao = o["sessao"] as? [String: String]
         }
+        if let tipo = MesaViewController.atalhoInicial, let a = urlDeAtalho(tipo, espaco: Config.espaco(de: url)) {
+            MesaViewController.atalhoInicial = nil
+            url = a
+            sessao = nil
+        }
         mostrar(espaco: Config.espaco(de: url), carregando: url, sessao: sessao)
+    }
+
+    // MARK: Atalhos do ícone
+
+    /// No espaço em que a pessoa está: Conversa nova, a Mesa ou o Início.
+    private func urlDeAtalho(_ tipo: String, espaco: String) -> URL? {
+        guard var c = URLComponents(url: Config.base, resolvingAgainstBaseURL: false) else { return nil }
+        c.path = "/portal/"
+        var q: [URLQueryItem] = []
+        if espaco != "principal" { q.append(URLQueryItem(name: "espaco", value: espaco)) }
+        switch tipo {
+        case "nova": q.append(URLQueryItem(name: "nova", value: nil)); c.fragment = "arquivos"
+        case "mesa": c.fragment = "arquivos"
+        case "inicio": c.fragment = "inicio"
+        default: return nil
+        }
+        c.queryItems = q.isEmpty ? nil : q
+        return c.url
+    }
+
+    func abrirAtalho(_ tipo: String) {
+        guard Config.configurado else { return }
+        presentedViewController?.dismiss(animated: false)
+        guard let url = urlDeAtalho(tipo, espaco: ativo) else { return }
+        if let w = telaAtiva { w.load(URLRequest(url: url)) } else { mostrar(espaco: ativo, carregando: url) }
+    }
+
+    // MARK: Compartilhar › Rats
+
+    /// Entrega à Ratoeira o que veio do Compartilhar do iPhone: grava no cache "compartilhado" da página, no mesmo
+    /// formato que o service worker grava no Android, e abre a conversa nova com ?nova&compartilhado=<id>.
+    /// A Ratoeira põe os arquivos na caixa da conversa; nada é enviado sozinho.
+    func conferirCompartilhados() {
+        guard !recebendo, Config.configurado, let id = Caixa.pendentes().first, let info = Caixa.info(id),
+              let pasta = Caixa.pasta(id) else { return }
+        guard let w = telaAtiva, !w.isLoading, Config.ehPortal(w.url) else {
+            // a página ainda está carregando: tenta de novo quando terminar (didFinish chama de novo)
+            return
+        }
+        recebendo = true
+        presentedViewController?.dismiss(animated: false)
+        Task { @MainActor in
+            defer { self.recebendo = false }
+            do {
+                _ = try await w.callAsyncJavaScript("window.__ratsC = {}; return true;", contentWorld: .page)
+                for (i, _) in info.arquivos.enumerated() {
+                    let arquivo = pasta.appendingPathComponent(String(i))
+                    guard let h = try? FileHandle(forReadingFrom: arquivo) else { continue }
+                    defer { try? h.close() }
+                    while true {
+                        let pedaco = try h.read(upToCount: 768 * 1024) ?? Data()
+                        if pedaco.isEmpty { break }
+                        _ = try await w.callAsyncJavaScript(
+                            "const s=atob(b64);const u=new Uint8Array(s.length);for(let k=0;k<s.length;k++)u[k]=s.charCodeAt(k);"
+                                + "(window.__ratsC[i]=window.__ratsC[i]||[]).push(u);return true;",
+                            arguments: ["b64": pedaco.base64EncodedString(), "i": i], contentWorld: .page)
+                    }
+                }
+                let json = String(data: try JSONEncoder().encode(info), encoding: .utf8) ?? "{}"
+                _ = try await w.callAsyncJavaScript("""
+                    const info = JSON.parse(infoJson);
+                    await caches.delete('compartilhado');
+                    const c = await caches.open('compartilhado');
+                    const base = '/_ratoeira/compartilhado/' + id + '/';
+                    for (const [i, a] of (info.arquivos || []).entries()) {
+                      const tipo = a.tipo || 'application/octet-stream';
+                      await c.put(base + i, new Response(new Blob(window.__ratsC[i] || [], {type: tipo}), {headers: {'content-type': tipo}}));
+                    }
+                    await c.put(base + 'info', new Response(JSON.stringify(info), {headers: {'content-type': 'application/json'}}));
+                    delete window.__ratsC;
+                    const e = new URLSearchParams(location.search).get('espaco');
+                    location.href = '/portal/?' + (e ? 'espaco=' + encodeURIComponent(e) + '&' : '') + 'nova&compartilhado=' + id + '#arquivos';
+                    return true;
+                    """, arguments: ["infoJson": json, "id": id], contentWorld: .page)
+                Caixa.apagar(id)
+            } catch {
+                Caixa.apagar(id)
+                let a = UIAlertController(title: "Não deu pra receber o que tu compartilhou",
+                                          message: error.localizedDescription, preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(a, animated: true)
+            }
+        }
     }
 
     /// Primeira vez (ou "Trocar endereço" na tela de erro): pergunta o endereço da Ratoeira.
@@ -198,6 +289,7 @@ final class MesaViewController: UIViewController {
     /// Voltou sem o app ter fechado: a página está viva, então tira a marca de tela que pôs ao sair
     /// (senão um "Recarregar" depois usaria uma tela velha).
     @objc private func voltouPraFrente() {
+        conferirCompartilhados()
         guard jaFoiPraTras else { return }
         jaFoiPraTras = false
         telaAtiva?.evaluateJavaScript("try{sessionStorage.removeItem('ratoeira:tela-celular')}catch(e){}", completionHandler: nil)
@@ -304,6 +396,10 @@ extension MesaViewController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         download.delegate = baixador
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === telaAtiva { conferirCompartilhados() }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
