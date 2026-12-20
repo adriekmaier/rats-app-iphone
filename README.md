@@ -10,7 +10,7 @@ não traz endereço nenhum embutido.
 - Volta onde a pessoa estava quando o app fecha: o espaço, a tela do portal e a tela do celular (Conversas, Abas ou
   a lista de arquivos).
 - Com a memória do iPhone acabando, fecha os espaços de trás antes que o iOS feche o app inteiro.
-- Sem a barrinha "‹ › OK" em cima do teclado.
+- No lugar da barrinha "‹ › OK" em cima do teclado, só um botão pequeno à direita, que baixa o teclado.
 - Se o iOS derruba a página por falta de memória, a página recarrega sozinha.
 - Vídeo dentro da página, em picture-in-picture, com som no modo silencioso e o áudio seguindo com a tela bloqueada.
 - Arquivo aberto "em outra aba" aparece por cima, com Fechar e Compartilhar. O Compartilhar baixa o arquivo e abre
