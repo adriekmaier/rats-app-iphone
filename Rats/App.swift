@@ -108,7 +108,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         w.rootViewController = MesaViewController()
         w.makeKeyAndVisible()
         window = w
-        Trava.shared.comecar()
         return atalho == nil
     }
 

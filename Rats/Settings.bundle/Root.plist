@@ -6,27 +6,6 @@
 	<array>
 		<dict>
 			<key>Type</key><string>PSGroupSpecifier</string>
-			<key>Title</key><string>Face ID</string>
-			<key>FooterText</key><string>Pede o Face ID (ou o código do iPhone) ao abrir o Rats depois do tempo escolhido fora dele.</string>
-		</dict>
-		<dict>
-			<key>Type</key><string>PSToggleSwitchSpecifier</string>
-			<key>Title</key><string>Pedir Face ID</string>
-			<key>Key</key><string>trava_ligada</string>
-			<key>DefaultValue</key><true/>
-		</dict>
-		<dict>
-			<key>Type</key><string>PSMultiValueSpecifier</string>
-			<key>Title</key><string>Depois de</string>
-			<key>Key</key><string>trava_minutos</string>
-			<key>DefaultValue</key><real>1</real>
-			<key>Titles</key>
-			<array><string>Na hora</string><string>1 minuto</string><string>5 minutos</string><string>15 minutos</string><string>1 hora</string></array>
-			<key>Values</key>
-			<array><real>0</real><real>1</real><real>5</real><real>15</real><real>60</real></array>
-		</dict>
-		<dict>
-			<key>Type</key><string>PSGroupSpecifier</string>
 			<key>Title</key><string>Ratoeira</string>
 			<key>FooterText</key><string>O endereço da tua Ratoeira. Depois de trocar, fecha o Rats de vez e abre de novo.</string>
 		</dict>

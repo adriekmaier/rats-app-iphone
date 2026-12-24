@@ -18,7 +18,6 @@ privacidade = {
     "NSCameraUsageDescription": "Pra tirar foto e mandar pra Ratoeira.",
     "NSPhotoLibraryUsageDescription": "Pra escolher fotos e vídeos e mandar pra Ratoeira.",
     "NSPhotoLibraryAddUsageDescription": "Pra salvar fotos e vídeos da Ratoeira no teu iPhone.",
-    "NSFaceIDUsageDescription": "Pra destravar o Rats com o Face ID.",
 }
 
 fonte = {

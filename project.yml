@@ -5,7 +5,7 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.2.1"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1,2"
@@ -59,7 +59,6 @@ targets:
         NSCameraUsageDescription: Pra tirar foto e mandar pra Ratoeira.
         NSPhotoLibraryUsageDescription: Pra escolher fotos e vídeos e mandar pra Ratoeira.
         NSPhotoLibraryAddUsageDescription: Pra salvar fotos e vídeos da Ratoeira no teu iPhone.
-        NSFaceIDUsageDescription: Pra destravar o Rats com o Face ID.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.rats.mesa

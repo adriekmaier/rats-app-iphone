@@ -20,8 +20,7 @@ não traz endereço nenhum embutido.
 - **Compartilhar › Rats:** print, foto, vídeo, arquivo, link ou texto de qualquer app vira uma conversa nova com o
   anexo, no espaço em que a pessoa está, do mesmo jeito que o Android faz. Nada vai pro agente sozinho.
 - **Atalhos no ícone:** segurando o ícone, Conversa nova, Mesa e Início.
-- **Face ID ao abrir**, e a tela coberta na troca de apps. Liga, desliga e escolhe o tempo em Ajustes › Rats, onde
-  também dá pra trocar o endereço da Ratoeira.
+- **Endereço da Ratoeira** trocável em Ajustes › Rats.
 
 Os **avisos no celular** continuam no PWA: app instalado pelo AltStore não recebe notificação. Deixa o PWA instalado
 pro sino.
