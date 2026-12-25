@@ -4,9 +4,14 @@ import ObjectiveC
 
 /// "Compartilhar › Rats": copia o que veio (print, foto, vídeo, arquivo, link, texto) pra pasta do grupo e abre o
 /// Rats, que entrega à Ratoeira numa conversa nova, do mesmo jeito que o Android faz. Nada vai pro agente sozinho.
+/// Com o Albo pronto (aberto uma vez no app), pergunta antes: Rats ou "Guardar no Albo", que guarda link, texto e
+/// foto direto na Caixa do Albo, sem abrir nada.
 final class CompartilharViewController: UIViewController {
     private let rotulo = UILabel()
     private let espera = UIActivityIndicatorView(style: .large)
+    private let botoes = UIStackView()
+
+    private enum Destino { case rats, albo, cancelar }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -16,7 +21,10 @@ final class CompartilharViewController: UIViewController {
         rotulo.textAlignment = .center
         rotulo.numberOfLines = 0
         espera.startAnimating()
-        let pilha = UIStackView(arrangedSubviews: [espera, rotulo])
+        botoes.axis = .vertical
+        botoes.spacing = 12
+        botoes.isHidden = true
+        let pilha = UIStackView(arrangedSubviews: [espera, rotulo, botoes])
         pilha.axis = .vertical
         pilha.spacing = 16
         pilha.translatesAutoresizingMaskIntoConstraints = false
@@ -63,6 +71,20 @@ final class CompartilharViewController: UIViewController {
             try? FileManager.default.removeItem(at: dir)
             return terminar("Não achei nada pra mandar.", ok: false)
         }
+        if Albo.configurado {
+            switch await escolherDestino() {
+            case .cancelar:
+                try? FileManager.default.removeItem(at: dir)
+                extensionContext?.cancelRequest(withError: NSError(domain: "Rats", code: 0))
+                return
+            case .albo:
+                return await guardarNoAlbo(info, dir: dir)
+            case .rats:
+                espera.isHidden = false
+                espera.startAnimating()
+                rotulo.text = "Mandando pro Rats…"
+            }
+        }
         do {
             try JSONEncoder().encode(info).write(to: dir.appendingPathComponent("info.json"))
             try Data().write(to: dir.appendingPathComponent("pronto"))
@@ -75,6 +97,87 @@ final class CompartilharViewController: UIViewController {
     }
 
     private func juntar(_ a: String, _ b: String) -> String { a.isEmpty ? b : a + "\n" + b }
+
+    // MARK: Rats ou Albo
+
+    @MainActor
+    private func escolherDestino() async -> Destino {
+        espera.stopAnimating()
+        espera.isHidden = true
+        rotulo.text = "Mandar pra onde?"
+        return await withCheckedContinuation { cont in
+            var respondeu = false
+            func botao(_ titulo: String, _ estilo: UIButton.Configuration, _ destino: Destino) -> UIButton {
+                var c = estilo
+                c.title = titulo
+                c.cornerStyle = .capsule
+                c.buttonSize = .large
+                let b = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in
+                    guard !respondeu else { return }
+                    respondeu = true
+                    self?.botoes.isHidden = true
+                    cont.resume(returning: destino)
+                })
+                b.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+                return b
+            }
+            botoes.addArrangedSubview(botao("Guardar no Albo", .filled(), .albo))
+            botoes.addArrangedSubview(botao("Mandar pro Rats", .tinted(), .rats))
+            botoes.addArrangedSubview(botao("Cancelar", .plain(), .cancelar))
+            botoes.isHidden = false
+        }
+    }
+
+    /// Link e texto vão juntos num item; cada foto vira um item (a primeira leva o texto). Vídeo e arquivo ficam de
+    /// fora: o Albo guarda link, texto e foto.
+    @MainActor
+    private func guardarNoAlbo(_ info: InfoCompartilhada, dir: URL) async {
+        espera.isHidden = false
+        espera.startAnimating()
+        rotulo.text = "Guardando no Albo…"
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var texto = info.texto
+        if !info.url.isEmpty, !texto.contains(info.url) { texto = juntar(texto, info.url) }
+        var fotos: [Data] = []
+        var ficaramDeFora = 0
+        for (i, a) in info.arquivos.enumerated() {
+            if a.tipo.hasPrefix("image/"), let jpg = fotoPraAlbo(dir.appendingPathComponent(String(i))) {
+                fotos.append(jpg)
+            } else {
+                ficaramDeFora += 1
+            }
+        }
+        if texto.isEmpty && fotos.isEmpty {
+            return terminar("O Albo guarda link, texto e foto. Vídeo e arquivo, manda pro Rats.", ok: false)
+        }
+        do {
+            if fotos.isEmpty {
+                try await Albo.guardar(texto: texto, foto: nil)
+            } else {
+                for (i, f) in fotos.enumerated() { try await Albo.guardar(texto: i == 0 ? texto : "", foto: f) }
+            }
+        } catch {
+            return terminar(error.localizedDescription, ok: false)
+        }
+        let quantos = fotos.count > 1 ? "\(fotos.count) fotos guardadas" : "Guardado"
+        terminar(ficaramDeFora > 0 ? "\(quantos) no Albo. Vídeo e arquivo ficaram de fora." : "\(quantos) no Albo ✓", ok: true)
+    }
+
+    /// JPEG de até 2048 px no lado maior (o Albo aceita até 8 MB).
+    private func fotoPraAlbo(_ arquivo: URL) -> Data? {
+        guard let img = UIImage(contentsOfFile: arquivo.path) else { return nil }
+        let maior = max(img.size.width, img.size.height)
+        var final = img
+        if maior > 2048 {
+            let escala = 2048 / maior
+            let tamanho = CGSize(width: img.size.width * escala, height: img.size.height * escala)
+            let formato = UIGraphicsImageRendererFormat.default()
+            formato.scale = 1
+            final = UIGraphicsImageRenderer(size: tamanho, format: formato).image { _ in img.draw(in: CGRect(origin: .zero, size: tamanho)) }
+        }
+        guard let d = final.jpegData(compressionQuality: 0.85), d.count <= 8 * 1024 * 1024 else { return nil }
+        return d
+    }
 
     /// Escolhe o tipo de arquivo do anexo (o mais específico que não seja link nem texto solto).
     private func tipoDeArquivo(_ p: NSItemProvider) -> String? {

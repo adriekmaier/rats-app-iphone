@@ -111,17 +111,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return atalho == nil
     }
 
-    /// Atalhos ao segurar o ícone (Conversa nova, Mesa, Início), com o app já aberto.
+    /// Atalhos ao segurar o ícone (Conversa nova, Mesa, Início, Albo), com o app já aberto.
     func application(_ application: UIApplication, performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
         mesa?.abrirAtalho(shortcutItem.type)
         completionHandler(true)
     }
 
-    /// rats://compartilhado (a extensão de compartilhar abre o app assim)
+    /// rats://compartilhado (a extensão de compartilhar abre o app assim) e rats://albo (a tela do Albo)
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         guard url.scheme == "rats" else { return false }
         if url.host == "compartilhado" { mesa?.conferirCompartilhados() }
+        if url.host == "albo" { mesa?.abrirAlbo() }
         return true
     }
 }

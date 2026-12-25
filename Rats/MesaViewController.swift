@@ -46,6 +46,11 @@ final class MesaViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // Abriu pelo atalho "Albo": a Mesa sobe normal e o Albo abre por cima dela.
+        if MesaViewController.atalhoInicial == "albo" {
+            MesaViewController.atalhoInicial = nil
+            return abrirAlbo()
+        }
         if !Config.configurado && presentedViewController == nil { pedirEndereco() }
     }
 
@@ -88,10 +93,22 @@ final class MesaViewController: UIViewController {
     }
 
     func abrirAtalho(_ tipo: String) {
+        if tipo == "albo" { return abrirAlbo() }
         guard Config.configurado else { return }
         presentedViewController?.dismiss(animated: false)
         guard let url = urlDeAtalho(tipo, espaco: ativo) else { return }
         if let w = telaAtiva { w.load(URLRequest(url: url)) } else { mostrar(espaco: ativo, carregando: url) }
+    }
+
+    // MARK: Albo
+
+    /// A tela do Albo por cima da Mesa (atalho do ícone ou rats://albo).
+    func abrirAlbo() {
+        if let nav = presentedViewController as? UINavigationController, nav.viewControllers.first is AlboViewController { return }
+        presentedViewController?.dismiss(animated: false)
+        let nav = UINavigationController(rootViewController: AlboViewController())
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
     }
 
     // MARK: Compartilhar › Rats

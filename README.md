@@ -19,7 +19,11 @@ não traz endereço nenhum embutido.
 - O "Recarregar a página" aparece no menu da conta, como no app instalado.
 - **Compartilhar › Rats:** print, foto, vídeo, arquivo, link ou texto de qualquer app vira uma conversa nova com o
   anexo, no espaço em que a pessoa está, do mesmo jeito que o Android faz. Nada vai pro agente sozinho.
-- **Atalhos no ícone:** segurando o ícone, Conversa nova, Mesa e Início.
+- **Atalhos no ícone:** segurando o ícone, Conversa nova, Mesa, Início e Albo.
+- **Albo:** o atalho Albo abre o Albo (app de guardar links e ideias) por cima da Mesa. Na primeira vez pede o
+  endereço; depois do login, o app pega sozinho a chave de captura do Albo (`/api/captura/chave`, que só escreve na
+  Caixa). Aí o Compartilhar › Rats pergunta "Guardar no Albo" ou "Mandar pro Rats". A mesma extensão: não gasta vaga
+  no AltStore.
 - **Endereço da Ratoeira** trocável em Ajustes › Rats.
 
 Os **avisos no celular** continuam no PWA: app instalado pelo AltStore não recebe notificação. Deixa o PWA instalado

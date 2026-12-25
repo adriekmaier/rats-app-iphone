@@ -3,6 +3,7 @@ name: Compilar e publicar o app do iPhone
 on:
   push:
     branches: [main]
+  # Rodar à mão num ramo só compila e guarda o .ipa nos artefatos: versão nova pro AltStore só sai da main.
   workflow_dispatch:
 
 permissions:
@@ -46,6 +47,7 @@ jobs:
           ls -la Rats.ipa
 
       - name: Publicar a versão (o AltStore acha em releases/latest/download/source.json)
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
