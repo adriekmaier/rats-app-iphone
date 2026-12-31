@@ -170,20 +170,33 @@ final class TelaAlbo: UIViewController {
     /// A barra de cima (hora, bateria) acompanha o tema do Albo: lê a cor do theme-color da página.
     private func acertarBarra() {
         let js = "(document.querySelector('meta[name=\"theme-color\"]')||{}).content||''"
-        web.evaluateJavaScript(js) { [weak self] v, _ in
-            guard let self, let hex = (v as? String)?.trimmingCharacters(in: .whitespaces), hex.hasPrefix("#"),
-                  hex.count == 7, let n = Int(hex.dropFirst(), radix: 16) else { return }
-            let r = Double((n >> 16) & 0xff), g = Double((n >> 8) & 0xff), b = Double(n & 0xff)
-            let clara = (0.299 * r + 0.587 * g + 0.114 * b) > 150
-            if clara != self.barraClara {
-                self.barraClara = clara
-                self.setNeedsStatusBarAppearanceUpdate()
-            }
-            let cor = UIColor(red: r / 255, green: g / 255, blue: b / 255, alpha: 1)
-            self.view.backgroundColor = cor
-            self.web.backgroundColor = cor
-            self.web.scrollView.backgroundColor = cor
+        web.evaluateJavaScript(js) { [weak self] (valor: Any?, _: Error?) in
+            guard let self, let cor = Self.cor(deHex: valor as? String) else { return }
+            self.aplicarCorDoTema(cor.cor, clara: cor.clara)
         }
+    }
+
+    private func aplicarCorDoTema(_ cor: UIColor, clara: Bool) {
+        if clara != barraClara {
+            barraClara = clara
+            setNeedsStatusBarAppearanceUpdate()
+        }
+        view.backgroundColor = cor
+        web.backgroundColor = cor
+        web.scrollView.backgroundColor = cor
+    }
+
+    /// "#f5f5f3" → a cor e se ela é clara (texto da barra escuro).
+    private static func cor(deHex texto: String?) -> (cor: UIColor, clara: Bool)? {
+        guard let t = texto?.trimmingCharacters(in: .whitespaces), t.hasPrefix("#"), t.count == 7,
+              let n = Int(t.dropFirst(), radix: 16) else { return nil }
+        let r: CGFloat = CGFloat((n >> 16) & 0xff) / 255
+        let g: CGFloat = CGFloat((n >> 8) & 0xff) / 255
+        let b: CGFloat = CGFloat(n & 0xff) / 255
+        var luz: CGFloat = 0.299 * r
+        luz += 0.587 * g
+        luz += 0.114 * b
+        return (UIColor(red: r, green: g, blue: b, alpha: 1), luz > 0.6)
     }
 }
 
