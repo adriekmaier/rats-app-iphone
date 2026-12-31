@@ -1,9 +1,10 @@
-name: Compilar e publicar o app do iPhone
+name: Compilar e publicar os apps do iPhone (Rats e Albo)
 
 on:
   push:
     branches: [main]
-  # Rodar à mão num ramo só compila e guarda o .ipa nos artefatos: versão nova pro AltStore só sai da main.
+  # Rodar à mão num ramo só compila, testa no simulador e guarda os .ipa nos artefatos: versão nova pro AltStore só
+  # sai da main.
   workflow_dispatch:
 
 permissions:
@@ -12,7 +13,7 @@ permissions:
 jobs:
   ipa:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -21,30 +22,67 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Compilar (sem assinar; o AltStore assina no iPhone)
+      - name: Compilar os dois (sem assinar; o AltStore assina no iPhone)
         run: |
-          xcodebuild -project Rats.xcodeproj -scheme Rats -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build > build.log 2>&1 || true
-          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | head -60 || true
-          test -d build/Build/Products/Release-iphoneos/Rats.app/PlugIns/RatsCompartilhar.appex || { tail -80 build.log; exit 1; }
+          for APP in Rats Albo; do
+            xcodebuild -project Rats.xcodeproj -scheme $APP -configuration Release \
+              -sdk iphoneos -destination 'generic/platform=iOS' \
+              -derivedDataPath build \
+              CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              build > build-$APP.log 2>&1 || true
+            grep -E "error:|BUILD (SUCCEEDED|FAILED)" build-$APP.log | head -60 || true
+            test -d build/Build/Products/Release-iphoneos/$APP.app || { tail -80 build-$APP.log; exit 1; }
+          done
 
-      - name: Pôr os direitos (grupo do app e da extensão) numa assinatura provisória, que o AltStore lê e troca
+      - name: Conferir que nenhum dos dois tem extensão (cada extensão gasta uma vaga do AltStore)
         run: |
-          APP=build/Build/Products/Release-iphoneos/Rats.app
-          codesign -f -s - --entitlements assinatura/RatsCompartilhar.entitlements "$APP/PlugIns/RatsCompartilhar.appex"
-          codesign -f -s - --entitlements assinatura/Rats.entitlements "$APP"
-          codesign -d --entitlements - "$APP" 2>/dev/null | grep -c application-groups
+          for APP in Rats Albo; do
+            P=build/Build/Products/Release-iphoneos/$APP.app/PlugIns
+            if [ -d "$P" ] && [ -n "$(ls -A "$P")" ]; then echo "$APP tem extensão: $(ls "$P")"; exit 1; fi
+            echo "$APP: sem extensão"
+          done
 
-      - name: Empacotar o .ipa
+      - name: Assinatura provisória (o AltStore lê os direitos e troca pela dele)
         run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/Rats.app Payload/
-          zip -qry Rats.ipa Payload
-          ls -la Rats.ipa
+          B=build/Build/Products/Release-iphoneos
+          codesign -f -s - --entitlements assinatura/Rats.entitlements "$B/Rats.app"
+          codesign -d --entitlements - "$B/Rats.app" 2>/dev/null | grep -c application-groups
+          codesign -f -s - "$B/Albo.app"
+
+      - name: Empacotar os .ipa
+        run: |
+          for APP in Rats Albo; do
+            rm -rf Payload && mkdir Payload
+            cp -R build/Build/Products/Release-iphoneos/$APP.app Payload/
+            zip -qry $APP.ipa Payload
+            if unzip -l $APP.ipa | grep -q "\.appex/"; then echo "$APP.ipa tem .appex"; exit 1; fi
+            ls -la $APP.ipa
+          done
+
+      - name: Abrir o Albo no simulador e tirar um print (só fora da main)
+        if: github.ref != 'refs/heads/main'
+        run: |
+          xcodebuild -project Rats.xcodeproj -scheme Albo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim build > build-sim.log 2>&1 || { tail -60 build-sim.log; exit 1; }
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build-sim/Build/Products/Debug-iphonesimulator/Albo.app
+          xcrun simctl launch "$UDID" app.rats.albo -enderecoAlbo https://example.com
+          sleep 12
+          xcrun simctl io "$UDID" screenshot albo-simulador.png
+          xcrun simctl launch --terminate-running-process "$UDID" app.rats.albo
+          sleep 4
+          xcrun simctl io "$UDID" screenshot albo-simulador-sem-endereco-ou-de-novo.png
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/main'
+        with:
+          name: simulador
+          path: albo-simulador*.png
+          retention-days: 7
 
       - name: Publicar a versão (o AltStore acha em releases/latest/download/source.json)
         if: github.ref == 'refs/heads/main'
@@ -52,15 +90,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(sed -nE 's/.*MARKETING_VERSION: "([^"]+)".*/\1/p' project.yml | head -1)
+          AVER=$(sed -nE 's/.*ALBO_VERSION: "([^"]+)".*/\1/p' project.yml | head -1)
           BUILD=${{ github.run_number }}
           TAG="v$VER-$BUILD"
-          URL="https://github.com/${{ github.repository }}/releases/download/$TAG/Rats.ipa"
-          python3 tools/fonte.py "$VER" "$BUILD" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$URL" \
-            "$(stat -f%z Rats.ipa)" "$(shasum -a 256 Rats.ipa | cut -d' ' -f1)" "${{ github.repository }}" > source.json
-          gh release create "$TAG" Rats.ipa source.json --title "Rats $VER ($BUILD)" --notes-file NOVIDADES.md --latest
+          BASE="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          curl -fsL "https://github.com/${{ github.repository }}/releases/latest/download/source.json" -o anterior.json || echo '{}' > anterior.json
+          spec() { echo "$1|$2|$BUILD|$BASE/$3.ipa|$(stat -f%z $3.ipa)|$(shasum -a 256 $3.ipa | cut -d' ' -f1)"; }
+          python3 tools/fonte.py "${{ github.repository }}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" anterior.json \
+            "$(spec rats "$VER" Rats)" "$(spec albo "$AVER" Albo)" > source.json
+          python3 -c "import json;d=json.load(open('source.json'));print([(a['name'],a['versions'][0]['version']) for a in d['apps']])"
+          gh release create "$TAG" Rats.ipa Albo.ipa source.json --title "Rats $VER e Albo $AVER ($BUILD)" \
+            --notes-file NOVIDADES.md --latest
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Rats-ipa
-          path: Rats.ipa
+          name: ipas
+          path: "*.ipa"
           retention-days: 7

@@ -1,7 +1,7 @@
 import Foundation
 
-/// O Albo (o app de guardar links e ideias) dentro do Rats: a tela "Albo" do app e o "Guardar no Albo" do
-/// Compartilhar. O endereço e a chave de captura ficam na pasta do grupo (app e extensão leem). Nada vem embutido
+/// O Albo (o app de guardar links e ideias) dentro do Rats: a tela "Albo" do atalho do ícone. (O "Guardar no Albo"
+/// do Compartilhar saiu na 1.4, junto com a extensão; o Albo agora tem app próprio.) O endereço e a chave de captura ficam na pasta do grupo (app e extensão leem). Nada vem embutido
 /// no código: o endereço a pessoa digita uma vez, e a chave o app pega sozinho do próprio Albo depois do login
 /// (rota /api/captura/chave). Essa chave só deixa escrever na Caixa do Albo.
 enum Albo {

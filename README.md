@@ -17,26 +17,32 @@ não traz endereço nenhum embutido.
   o compartilhar do iPhone: salvar no Fotos ou mandar no WhatsApp.
 - Link de outro site abre no Safari.
 - O "Recarregar a página" aparece no menu da conta, como no app instalado.
-- **Compartilhar › Rats:** print, foto, vídeo, arquivo, link ou texto de qualquer app vira uma conversa nova com o
-  anexo, no espaço em que a pessoa está, do mesmo jeito que o Android faz. Nada vai pro agente sozinho.
 - **Atalhos no ícone:** segurando o ícone, Conversa nova, Mesa, Início e Albo.
-- **Albo:** o atalho Albo abre o Albo (app de guardar links e ideias) por cima da Mesa. Na primeira vez pede o
-  endereço; depois do login, o app pega sozinho a chave de captura do Albo (`/api/captura/chave`, que só escreve na
-  Caixa). Aí o Compartilhar › Rats pergunta "Guardar no Albo" ou "Mandar pro Rats". A mesma extensão: não gasta vaga
-  no AltStore.
+- **Albo:** o atalho Albo abre o Albo (app de guardar links e ideias) por cima da Mesa. Fica até o app próprio do
+  Albo (abaixo) estar em uso.
+- **Sem extensão de Compartilhar** desde a 1.4: no Apple ID gratuito cada extensão gasta uma das 3 vagas do AltStore,
+  e essa vaga foi pro app do Albo.
 - **Endereço da Ratoeira** trocável em Ajustes › Rats.
+
+## Albo (o segundo app)
+
+O mesmo repositório compila também o **Albo** (`Albo/`): abre o Albo em tela cheia, sem barra de navegador, com o
+login guardado, as áreas seguras do iPhone, câmera, fotos e microfone pra própria página, e volta na última tela.
+Link de fora abre no app certo ou no Safari; puxar pra baixo recarrega. Atalhos no ícone: Caixa, Guardar e Buscar.
+Na primeira vez pergunta o endereço do Albo (trocável em Ajustes › Albo); nada vem embutido. Não tem extensão.
+Pra mandar coisa de outro app pro Albo, o caminho é um Atalho do iPhone no Compartilhar.
 
 Os **avisos no celular** continuam no PWA: app instalado pelo AltStore não recebe notificação. Deixa o PWA instalado
 pro sino.
 
 ## Como funciona
 
-- Código em Swift (UIKit + WKWebView), em `Rats/`. O projeto do Xcode é gerado pelo XcodeGen (`project.yml`).
-- A cada push na `main`, o GitHub Actions (`.github/workflows/build.yml`) compila o `.ipa`, publica uma versão nova em
-  Releases e gera a fonte do AltStore (`tools/fonte.py`, com o texto de `NOVIDADES.md`). O `.ipa` leva só uma
-  assinatura provisória com os direitos do grupo (pasta comum do app e da extensão); o AltStore assina de verdade.
-- A extensão de compartilhar (`RatsCompartilhar/`) copia o que veio pra pasta do grupo; o app entrega à Ratoeira pelo
-  cache `compartilhado` da página, o mesmo que o service worker usa no Android.
+- Código em Swift (UIKit + WKWebView), em `Rats/` e `Albo/`. O projeto do Xcode é gerado pelo XcodeGen (`project.yml`).
+- A cada push na `main`, o GitHub Actions (`.github/workflows/build.yml`) compila os dois `.ipa`, confere que nenhum tem
+  extensão, publica uma versão nova em Releases e gera a fonte do AltStore com os dois apps (`tools/fonte.py`, com o
+  texto de `NOVIDADES.md` e `NOVIDADES-ALBO.md`; as versões anteriores continuam na lista). Rodado à mão num ramo, só
+  compila e abre o Albo no simulador, sem publicar. O `.ipa` leva só uma assinatura provisória; o AltStore assina de
+  verdade.
 
 ## Instalar
 
